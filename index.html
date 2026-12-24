@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Block Puzzle</title>
+<meta name="claude:search" content="A block puzzle game in the style of Block Blast. Drag three pieces at a time onto an 8 by 8 board, fill rows and columns to blast them, and chain combos for a high score. Bright blue screen, glossy bevelled blocks, rainbow explosions.">
+<meta name="description" content="Drag blocks, fill lines, chain combos.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b4fe4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <header>
+    <div id="best" aria-label="Best score">
+      <svg viewBox="0 0 40 30" aria-hidden="true"><path d="M4 26 1 9l10 7 9-14 9 14 10-7-3 17z" fill="#ffc21a"/><path d="M4 26h32v3H4z" fill="#f09a00"/></svg>
+      <span id="best-value">0</span>
+    </div>
+    <button id="open-settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M10 1h4l.6 3 1.9.8L19 3l2.8 2.9-1.7 2.5.8 1.9 3.1.6v4.2l-3.1.6-.8 1.9 1.7 2.5L19 23l-2.5-1.8-1.9.8-.6 3h-4l-.6-3-1.9-.8L5 23l-2.8-2.9 1.7-2.5-.8-1.9L0 15.1v-4.2l3.1-.6.8-1.9-1.7-2.5L5 3l2.5 1.8L9.4 4zM12 8.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z"/></svg>
+    </button>
+  </header>
+  <div id="score-wrap"><i id="gem"></i><output id="score">0</output></div>
+  <canvas id="canvas" aria-label="Game board: drag the pieces from the bottom onto the grid"></canvas>
+  <div id="praise" aria-live="polite"></div>
+
+  <section id="end" class="screen" hidden>
+    <h1 id="end-title"></h1>
+    <p>Score</p>
+    <strong id="end-score">0</strong>
+    <p>Best Score</p>
+    <b id="end-best">0</b>
+    <button id="replay" class="play" aria-label="Play again"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M5 2.5v19a1 1 0 0 0 1.5.9l16-9.5a1 1 0 0 0 0-1.8l-16-9.5A1 1 0 0 0 5 2.5z"/></svg></button>
+  </section>
+
+  <dialog id="settings" aria-label="Settings">
+    <h2>Settings</h2>
+    <label>Sound <input type="checkbox" id="sound" role="switch"></label>
+    <label id="vibration-row">Vibration <input type="checkbox" id="vibration" role="switch"></label>
+    <button id="restart">Restart</button>
+    <button id="resume" class="play">Resume</button>
+  </dialog>
+</main>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
