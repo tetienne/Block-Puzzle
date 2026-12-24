@@ -1,9 +1,10 @@
 // Pure game rules: no DOM, no timers. `rng` is injectable for tests.
 export const SIZE = 8;
-export const COLORS = 7;
 // A combo survives this many placements in a row without a clear.
 export const COMBO_GRACE = 3;
 export const PERFECT_BONUS = 300;
+export const LINES_PER_LEVEL = 8;
+export const levelOf = (game) => 1 + Math.floor(game.blasted / LINES_PER_LEVEL);
 
 const LINE_POINTS = [0, 20, 80, 220, 440, 720, 1050];
 
@@ -14,14 +15,14 @@ const FAMILIES = [
   [3, ['11111', '1/1/1/1/1']],
   [4, ['11/11']],
   [4, ['111/111', '11/11/11']],
-  [2, ['111/111/111']],
+  [3, ['111/111/111']],
   [3, ['10/11', '01/11', '11/10', '11/01']],
   [5, ['100/111', '001/111', '111/100', '111/001', '10/10/11', '01/01/11', '11/10/10', '11/01/01']],
   [3, ['100/100/111', '001/001/111', '111/100/100', '111/001/001']],
   [3, ['010/111', '111/010', '10/11/10', '01/11/01']],
   [3, ['110/011', '011/110', '10/11/01', '01/11/10']],
-  [2, ['10/01', '01/10']],
-  [1.5, ['100/010/001', '001/010/100']],
+  [0.6, ['10/01', '01/10']],
+  [0.4, ['100/010/001', '001/010/100']],
 ];
 
 export const SHAPES = FAMILIES.flatMap(([weight, defs]) =>
@@ -77,14 +78,44 @@ export function lineCells({ rows, cols }) {
   return [...set];
 }
 
-/** Drops a shape and clears lines. Returns the new board; the input is untouched. */
+/** Lets every block fall to the bottom of its column. `falls` maps landing cell -> start cell. */
+export function settle(board) {
+  const next = emptyBoard();
+  const falls = new Map();
+  for (let c = 0; c < SIZE; c++) {
+    let floor = SIZE - 1;
+    for (let r = SIZE - 1; r >= 0; r--) {
+      const color = board[r * SIZE + c];
+      if (!color) continue;
+      next[floor * SIZE + c] = color;
+      if (floor !== r) falls.set(floor * SIZE + c, r * SIZE + c);
+      floor--;
+    }
+  }
+  return { board: next, falls };
+}
+
+/**
+ * Drops a shape, then resolves the board: full lines blow up, blocks fall, and
+ * any line completed by the fall blows up in turn. `steps` describes each wave
+ * for the animation. The input board is untouched.
+ */
 export function drop(board, shape, row, col, color) {
-  const next = board.slice();
-  shape.cells.forEach(([r, c]) => (next[(row + r) * SIZE + col + c] = color));
-  const lines = fullLines(next);
-  const cleared = lineCells(lines).map((i) => ({ i, color: next[i] }));
-  cleared.forEach(({ i }) => (next[i] = 0));
-  return { board: next, lines: lines.count, cleared };
+  let current = board.slice();
+  shape.cells.forEach(([r, c]) => (current[(row + r) * SIZE + col + c] = color));
+  const placed = current;
+  const steps = [];
+  let total = 0;
+  for (let lines = fullLines(current); lines.count; lines = fullLines(current)) {
+    const cleared = lineCells(lines);
+    const holed = current.slice();
+    cleared.forEach((i) => (holed[i] = 0));
+    const { board: after, falls } = settle(holed);
+    steps.push({ ...lines, before: current, cleared, after, falls });
+    total += lines.count;
+    current = after;
+  }
+  return { board: current, placed, lines: total, steps };
 }
 
 export const linePoints = (lines, combo) =>
@@ -137,37 +168,53 @@ export function deal(board, score, rng = Math.random) {
   return hand.map((shape) => SHAPES.indexOf(shape));
 }
 
-/** Opening board: mostly filled, like the original, but never with a complete line. */
+/**
+ * Opening board: a solid rolling heap with one clean two-wide shaft, so there
+ * are no fiddly holes and a big first blast is always within reach.
+ */
 export function openingBoard(color, rng = Math.random) {
-  const board = emptyBoard().map(() => (rng() < 0.8 ? color : 0));
-  for (let i = 0; i < SIZE; i++) {
-    board[i * SIZE + Math.floor(rng() * SIZE)] = 0;
-    board[Math.floor(rng() * SIZE) * SIZE + i] = 0;
+  const board = emptyBoard();
+  const shaft = Math.floor(rng() * (SIZE - 1));
+  let height = 3 + Math.floor(rng() * 2);
+  for (let c = 0; c < SIZE; c++) {
+    if (c % 2 === 0) height = Math.max(2, Math.min(5, height + Math.floor(rng() * 3) - 1));
+    if (c === shaft || c === shaft + 1) continue;
+    for (let r = SIZE - height; r < SIZE; r++) board[r * SIZE + c] = color;
   }
   return board;
 }
 
-export function newGame(color, rng = Math.random) {
+export function newGame(rng = Math.random) {
+  const color = 1; // the look of a block comes from the world, not from the board
   const board = openingBoard(color, rng);
-  return { board, color, hand: deal(board, 0, rng), score: 0, combo: 0, idle: 0, bestLines: 0, perfect: false };
+  return { board, color, hand: deal(board, 0, rng), score: 0, combo: 0, idle: 0, blasted: 0, bestLines: 0, perfect: false };
 }
 
 /** Plays hand[slot] at row/col, mutating `game`. Returns what happened, or null if illegal. */
 export function play(game, slot, row, col, rng = Math.random) {
   const shape = SHAPES[game.hand[slot]];
   if (!shape || !canPlace(game.board, shape, row, col)) return null;
-  const { board, lines, cleared } = drop(game.board, shape, row, col, game.color);
+  const { board, placed, lines, steps } = drop(game.board, shape, row, col, game.color);
   let bonus = 0;
   let perfect = false;
   if (lines) {
     game.combo++;
     game.idle = 0;
-    bonus = linePoints(lines, game.combo);
+    // Each wave of a chain reaction is worth one more multiplier.
+    steps.forEach((step, n) => {
+      step.points = linePoints(step.count, game.combo + n);
+      bonus += step.points;
+    });
     perfect = board.every((v) => !v);
-    if (perfect) bonus += PERFECT_BONUS;
+    if (perfect) {
+      bonus += PERFECT_BONUS;
+      steps.at(-1).points += PERFECT_BONUS;
+    }
   } else if (++game.idle > COMBO_GRACE) {
     game.combo = 0;
   }
+  const level = levelOf(game);
+  game.blasted += lines;
   game.board = board;
   game.score += shape.cells.length + bonus;
   game.bestLines = Math.max(game.bestLines, lines);
@@ -175,7 +222,7 @@ export function play(game, slot, row, col, rng = Math.random) {
   game.hand[slot] = null;
   const dealt = game.hand.every((s) => s === null);
   if (dealt) game.hand = deal(board, game.score, rng);
-  return { shape, lines, cleared, bonus, perfect, dealt, combo: game.combo, over: isOver(game) };
+  return { shape, placed, lines, steps, bonus, perfect, dealt, combo: game.combo, levelUp: levelOf(game) > level, over: isOver(game) };
 }
 
 export const isOver = (game) =>
